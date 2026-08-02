@@ -2,7 +2,7 @@ import time
 
 import mido
 
-NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 DEBOUNCE = 0.06
 STABLE = 0.2
 
