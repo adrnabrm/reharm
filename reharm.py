@@ -1,10 +1,14 @@
+import select
+import sys
+import termios
 import time
+import tty
 
 import mido
 
 NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
-DEBOUNCE = 0.06
-STABLE = 0.2
+DEBOUNCE = 0.03
+STABLE = 0.1
 
 # (intervals..., quality) — largest matching subset wins
 # rows without 7 are omit-5 shells (common jazz voicings)
@@ -181,11 +185,19 @@ class Reharm:
             if not self.pedal:
                 self.active.discard(msg.note)
 
+    def _clear_if_requested(self):
+        """Press 'c' in the terminal to clear the screen."""
+        if not select.select([sys.stdin], [], [], 0)[0]:
+            return
+        if sys.stdin.read(1).lower() == "c":
+            print("\033[2J\033[H", end="", flush=True)
+
     def _settle(self, port):
         """Wait until notes stop changing so mid-roll junk isn't named."""
         settled = time.monotonic()
         while time.monotonic() - settled < DEBOUNCE:
             time.sleep(0.005)
+            self._clear_if_requested()
             for msg in port.iter_pending():
                 if msg.type in ("note_on", "note_off", "control_change"):
                     self._apply(msg)
@@ -201,6 +213,7 @@ class Reharm:
         end = time.monotonic() + STABLE
         while time.monotonic() < end:
             time.sleep(0.005)
+            self._clear_if_requested()
             dirty = False
             for msg in port.iter_pending():
                 if msg.type in ("note_on", "note_off", "control_change"):
@@ -216,16 +229,26 @@ class Reharm:
             self.last_name = name
 
     def run(self):
-        """Open the MIDI port and print chords as you play."""
-        with mido.open_input(self.port_name) as port:
-            print("Listening for MIDI messages...")
-            try:
-                while True:
-                    msg = port.receive()
-                    if msg.type not in ("note_on", "note_off", "control_change"):
-                        continue
-                    self._apply(msg)
-                    self._settle(port)
-                    self._emit(port)
-            finally:
-                print("Exiting...")
+        """Open the MIDI port and print chords as you play. Press 'c' to clear."""
+        fd = sys.stdin.fileno()
+        old_term = termios.tcgetattr(fd)
+        tty.setcbreak(fd)
+        try:
+            with mido.open_input(self.port_name) as port:
+                print("Listening for MIDI messages... (c = clear)")
+                try:
+                    while True:
+                        self._clear_if_requested()
+                        msg = port.receive(block=False)
+                        if msg is None:
+                            time.sleep(0.001)
+                            continue
+                        if msg.type not in ("note_on", "note_off", "control_change"):
+                            continue
+                        self._apply(msg)
+                        self._settle(port)
+                        self._emit(port)
+                finally:
+                    print("Exiting...")
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old_term)
