@@ -118,13 +118,20 @@ class Reharm:
     then names the chord by matching pitch-class shapes against TEMPLATES.
     """
 
-    def __init__(self, port_name=None):
-        """Set up note state. port_name picks a MIDI input; None = default."""
+    def __init__(self, port_name=None, ui=False):
+        """Set up note state. port_name picks a MIDI input; None = default.
+
+        ui=True opens a window with the chord in big text.
+        """
         self.port_name = port_name
+        self.ui = ui
         self.held = set()  # keys physically down
         self.active = set()  # notes still sounding (includes pedal sustain)
         self.pedal = False
         self.last_name = None
+        self._root = None
+        self._label = None
+        self._running = True
 
     def _match_root(self, pcs, root, bass):
         """Richest template for one root. Returns (name, size) or (None, 0)."""
@@ -225,11 +232,61 @@ class Reharm:
                     return
 
         if self._detect_chord() == name and name != self.last_name:
-            print(name)
+            self._show(name)
             self.last_name = name
+
+    def _show(self, name):
+        """Print chord, or update the big-text window if ui=True."""
+        if self._label is not None:
+            self._root.after(0, lambda n=name: self._label.config(text=n))
+        else:
+            print(name)
+
+    def _listen(self, port):
+        """MIDI poll loop shared by CLI and UI."""
+        while self._running:
+            if not self.ui:
+                self._clear_if_requested()
+            msg = port.receive(block=False)
+            if msg is None:
+                time.sleep(0.001)
+                continue
+            if msg.type not in ("note_on", "note_off", "control_change"):
+                continue
+            self._apply(msg)
+            self._settle(port)
+            self._emit(port)
+
+    def _run_ui(self):
+        """One window, one big label; MIDI runs on a side thread."""
+        import threading
+        import tkinter as tk
+
+        self._root = tk.Tk()
+        self._root.title("reharm")
+        self._root.geometry("900x400")
+        self._label = tk.Label(self._root, text="", font=("Helvetica", 120))
+        self._label.pack(expand=True, fill="both")
+
+        def on_close():
+            self._running = False
+            self._root.destroy()
+
+        self._root.protocol("WM_DELETE_WINDOW", on_close)
+
+        def midi_thread():
+            with mido.open_input(self.port_name) as port:
+                self._listen(port)
+
+        threading.Thread(target=midi_thread, daemon=True).start()
+        self._root.mainloop()
 
     def run(self):
         """Open the MIDI port and print chords as you play. Press 'c' to clear."""
+        if self.ui:
+            self._run_ui()
+            return
+
         fd = sys.stdin.fileno()
         old_term = termios.tcgetattr(fd)
         tty.setcbreak(fd)
@@ -237,17 +294,7 @@ class Reharm:
             with mido.open_input(self.port_name) as port:
                 print("Listening for MIDI messages... (c = clear)")
                 try:
-                    while True:
-                        self._clear_if_requested()
-                        msg = port.receive(block=False)
-                        if msg is None:
-                            time.sleep(0.001)
-                            continue
-                        if msg.type not in ("note_on", "note_off", "control_change"):
-                            continue
-                        self._apply(msg)
-                        self._settle(port)
-                        self._emit(port)
+                    self._listen(port)
                 finally:
                     print("Exiting...")
         finally:
