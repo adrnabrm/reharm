@@ -6,9 +6,36 @@ import tty
 
 import mido
 
-NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
+NAMES = SHARP_NAMES  # default / C-major spelling
+MODES = ("major", "minor")
+_SCALES = {
+    "major": (0, 2, 4, 5, 7, 9, 11),
+    "minor": (0, 2, 3, 5, 7, 8, 10),
+}
+# major tonics whose key signature uses sharps (G D A E B F# C#)
+_SHARP_MAJOR = {1, 2, 4, 6, 7, 9, 11}
+_NAME_TO_PC = {}
+for _names in (SHARP_NAMES, FLAT_NAMES):
+    for _i, _n in enumerate(_names):
+        _NAME_TO_PC[_n] = _i
 DEBOUNCE = 0.03
 STABLE = 0.1
+
+
+def _spellings(key, mode):
+    """Pitch-class names for this key (sharps vs flats)."""
+    if "#" in key:
+        return SHARP_NAMES
+    if "b" in key:
+        return FLAT_NAMES
+    tonic = _NAME_TO_PC[key]
+    major_tonic = tonic if mode == "major" else (tonic + 3) % 12
+    # C major / A minor: prefer sharps (C# not Db)
+    if major_tonic == 0 or major_tonic in _SHARP_MAJOR:
+        return SHARP_NAMES
+    return FLAT_NAMES
 
 # (intervals..., quality) — largest matching subset wins
 # rows without 7 are omit-5 shells (common jazz voicings)
@@ -109,6 +136,7 @@ _RAW = [
 ]
 
 TEMPLATES = [(frozenset(row[:-1]), row[-1]) for row in _RAW]
+_TRIADS = frozenset({"", "m", "dim", "aug", "sus2", "sus4"})
 
 
 class Reharm:
@@ -118,10 +146,11 @@ class Reharm:
     then names the chord by matching pitch-class shapes against TEMPLATES.
     """
 
-    def __init__(self, port_name=None, ui=False):
+    def __init__(self, port_name=None, ui=False, key="C", mode="major"):
         """Set up note state. port_name picks a MIDI input; None = default.
 
         ui=True opens a window with the chord in big text.
+        key/mode break naming ties toward diatonic roots.
         """
         self.port_name = port_name
         self.ui = ui
@@ -132,26 +161,39 @@ class Reharm:
         self._root = None
         self._label = None
         self._running = True
+        self.set_key(key, mode)
+
+    def set_key(self, key, mode="major"):
+        """Set tonal center used for root tie-breaks and note spelling."""
+        if key not in _NAME_TO_PC:
+            raise ValueError(f"unknown key {key!r}")
+        if mode not in _SCALES:
+            raise ValueError(f"unknown mode {mode!r}")
+        tonic = _NAME_TO_PC[key]
+        self.mode = mode
+        self.names = list(_spellings(key, mode))
+        self.key = self.names[tonic]
+        self.diatonic = {(tonic + i) % 12 for i in _SCALES[mode]}
 
     def _match_root(self, pcs, root, bass):
-        """Richest template for one root. Returns (name, size) or (None, 0)."""
+        """Richest template for one root. Returns (name, size, quality) or (None, 0, None)."""
         intervals = frozenset((p - root) % 12 for p in pcs)
-        best, best_size = None, 0
+        best, best_size, best_quality = None, 0, None
         for template, quality in TEMPLATES:
             if template <= intervals and len(template) > best_size:
-                name = NAMES[root] + quality
+                name = self.names[root] + quality
                 if bass != root:
-                    name += "/" + NAMES[bass]
-                best, best_size = name, len(template)
-        return best, best_size
+                    name += "/" + self.names[bass]
+                best, best_size, best_quality = name, len(template), quality
+        return best, best_size, best_quality
 
     def _detect_chord(self):
         """Name the current chord, e.g. 'Cmaj7' or 'Dm7/F'.
 
         1. Collapse sounding MIDI notes to 12 pitch classes (ignore octave).
-        2. Lowest note is the bass — try that as root first.
-        3. Only if bass-as-root fails, try other pitch classes (slash chords).
-        4. For a root, match the richest TEMPLATES entry inside its intervals.
+        2. Try every pitch class as root; richest template wins.
+        3. On a size tie, prefer a triad (so Cm/Eb beats Eb6).
+        4. Still tied → prefer a diatonic root, then bass as root.
         """
         if len(self.active) < 3:
             return None
@@ -159,17 +201,14 @@ class Reharm:
         pcs = {n % 12 for n in self.active}
         bass = min(self.active) % 12
 
-        name, _ = self._match_root(pcs, bass, bass)
-        if name:
-            return name
-
-        best, best_size = None, 0
+        best, best_key = None, None
         for root in pcs:
-            if root == bass:
+            name, size, quality = self._match_root(pcs, root, bass)
+            if not name:
                 continue
-            name, size = self._match_root(pcs, root, bass)
-            if name and size > best_size:
-                best, best_size = name, size
+            key = (size, quality in _TRIADS, root in self.diatonic, root == bass)
+            if best_key is None or key > best_key:
+                best, best_key = name, key
         return best
 
     def _apply(self, msg):
@@ -265,6 +304,35 @@ class Reharm:
         self._root = tk.Tk()
         self._root.title("reharm")
         self._root.geometry("900x400")
+
+        bar = tk.Frame(self._root)
+        bar.pack(fill="x", padx=8, pady=8)
+        tk.Label(bar, text="Key").pack(side="left")
+        key_var = tk.StringVar(value=self.key)
+        mode_var = tk.StringVar(value=self.mode)
+
+        def rebuild_key_menu():
+            menu = key_menu["menu"]
+            menu.delete(0, "end")
+            for n in self.names:
+                menu.add_command(
+                    label=n,
+                    command=lambda v=n: (key_var.set(v), on_key_change()),
+                )
+            key_var.set(self.key)
+
+        def on_key_change(*_):
+            self.set_key(key_var.get(), mode_var.get())
+            rebuild_key_menu()
+            self.last_name = None
+
+        key_menu = tk.OptionMenu(bar, key_var, *self.names)
+        key_menu.pack(side="left", padx=(4, 12))
+        tk.OptionMenu(bar, mode_var, *MODES, command=lambda *_: on_key_change()).pack(
+            side="left"
+        )
+        rebuild_key_menu()
+
         self._label = tk.Label(self._root, text="", font=("Helvetica", 120))
         self._label.pack(expand=True, fill="both")
 
