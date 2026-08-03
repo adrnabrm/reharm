@@ -38,113 +38,119 @@ def _spellings(key, mode):
         return SHARP_NAMES
     return FLAT_NAMES
 
-# (intervals..., quality) — largest matching subset wins
-# rows without 7 are omit-5 shells (common jazz voicings)
-_RAW = [
-    (0, 1, 3, 4, 6, 8, 10, "7alt"),
-    (0, 1, 4, 6, 8, 10, "7alt"),
-    (0, 1, 3, 4, 6, 10, "7alt"),
-    (0, 2, 4, 7, 9, 10, "13"),
-    (0, 2, 4, 9, 10, "13"),
-    (0, 1, 4, 7, 9, 10, "13b9"),
-    (0, 1, 4, 9, 10, "13b9"),
-    (0, 3, 4, 7, 9, 10, "13#9"),
-    (0, 3, 4, 9, 10, "13#9"),
-    (0, 2, 4, 6, 9, 10, "13b5"),
-    (0, 2, 4, 8, 9, 10, "13#5"),
-    (0, 2, 4, 6, 7, 9, 10, "13#11"),
-    (0, 2, 4, 7, 9, 11, "maj13"),
-    (0, 2, 4, 9, 11, "maj13"),
-    (0, 2, 4, 6, 7, 9, 11, "maj13#11"),
-    (0, 2, 4, 6, 9, 11, "maj13#11"),
-    (0, 2, 3, 7, 9, 10, "m13"),
-    (0, 2, 3, 9, 10, "m13"),
-    (0, 2, 4, 5, 7, 10, "11"),
-    (0, 2, 4, 5, 10, "11"),
-    (0, 2, 3, 5, 7, 10, "m11"),
-    (0, 2, 3, 5, 10, "m11"),
-    (0, 2, 4, 5, 7, 11, "maj11"),
-    (0, 2, 4, 5, 11, "maj11"),
-    (0, 2, 4, 6, 7, 10, "9#11"),
-    (0, 2, 4, 6, 7, 11, "maj7#11"),
-    (0, 2, 4, 6, 11, "maj7#11"),
-    (0, 2, 4, 7, 10, "9"),
-    (0, 2, 4, 10, "9"),
-    (0, 2, 3, 7, 10, "m9"),
-    (0, 2, 3, 10, "m9"),
-    (0, 2, 4, 7, 11, "maj9"),
-    (0, 2, 4, 11, "maj9"),
-    (0, 2, 3, 7, 11, "m9(maj7)"),
-    (0, 2, 3, 11, "m9(maj7)"),
-    (0, 1, 4, 7, 10, "7b9"),
-    (0, 1, 4, 10, "7b9"),
-    (0, 3, 4, 7, 10, "7#9"),
-    (0, 3, 4, 10, "7#9"),
-    (0, 1, 3, 4, 7, 10, "7b9#9"),
-    (0, 1, 3, 4, 10, "7b9#9"),
-    (0, 1, 4, 6, 10, "7b5b9"),
-    (0, 1, 4, 8, 10, "7#5b9"),
-    (0, 3, 4, 6, 10, "7b5#9"),
-    (0, 3, 4, 8, 10, "7#5#9"),
-    (0, 2, 4, 6, 10, "9b5"),
-    (0, 2, 4, 8, 10, "9#5"),
-    (0, 2, 4, 8, 11, "maj9#5"),
-    (0, 1, 5, 7, 10, "7b9sus4"),
-    (0, 1, 5, 10, "7b9sus4"),
-    (0, 2, 5, 7, 10, "9sus4"),
-    (0, 2, 5, 10, "9sus4"),
-    (0, 2, 5, 7, 9, 10, "13sus4"),
-    (0, 2, 5, 9, 10, "13sus4"),
-    (0, 4, 6, 7, 10, "7#11"),
-    (0, 4, 6, 10, "7b5"),
-    (0, 4, 8, 10, "7#5"),
-    (0, 4, 8, 11, "maj7#5"),
-    (0, 4, 6, 11, "maj7b5"),
-    (0, 5, 7, 10, "7sus4"),
-    (0, 5, 7, 11, "maj7sus4"),
-    (0, 2, 4, 7, 9, "6/9"),
-    (0, 2, 4, 9, "6/9"),
-    (0, 2, 3, 7, 9, "m6/9"),
-    (0, 2, 3, 9, "m6/9"),
-    (0, 4, 7, 9, "6"),
-    (0, 4, 9, "6"),
-    (0, 3, 7, 9, "m6"),
-    (0, 3, 9, "m6"),
-    (0, 4, 7, 10, "7"),
-    (0, 4, 7, 11, "maj7"),
-    (0, 3, 7, 10, "m7"),
-    (0, 3, 7, 11, "m(maj7)"),
-    (0, 3, 6, 10, "m7b5"),
-    (0, 3, 6, 9, "dim7"),
-    (0, 3, 6, 11, "dim(maj7)"),
-    (0, 2, 4, 7, "add9"),
-    (0, 2, 4, "add9"),
-    (0, 2, 3, 7, "madd9"),
-    (0, 2, 3, "madd9"),
-    (0, 4, 5, 7, "add11"),
-    (0, 4, 5, "add11"),
-    (0, 4, 10, "7"),
-    (0, 4, 11, "maj7"),
-    (0, 3, 10, "m7"),
-    (0, 3, 11, "m(maj7)"),
-    (0, 3, 6, "dim"),
-    (0, 4, 8, "aug"),
-    (0, 5, 7, "sus4"),
-    (0, 2, 7, "sus2"),
-    (0, 5, 10, "7sus4"),
-    (0, 4, 7, ""),
-    (0, 3, 7, "m"),
-]
-
-TEMPLATES = [(frozenset(row[:-1]), row[-1]) for row in _RAW]
 _TRIADS = frozenset({"", "m", "dim", "aug", "sus2", "sus4"})
+
+
+def _classify(intervals):
+    """Read one root's intervals (semitones above that root) as a quality.
+
+    Rather than matching the whole shape against a fixed list, the 3rd,
+    5th, 7th and any tensions are each read independently, so extensions
+    stack in any combination/order without needing their own template.
+    Returns (quality_suffix, alt_count) or None if there's no 3rd/sus to
+    hang a chord on. alt_count (fewer = more natural) breaks ties when a
+    note set fits more than one root.
+    """
+    has = lambda i: i in intervals
+
+    m3, M3 = has(3), has(4)
+    sharp9 = m3 and M3
+    if M3:
+        third = "M"
+    elif m3:
+        third = "m"
+    elif has(5):
+        third = "sus4"
+    elif has(2):
+        third = "sus2"
+    else:
+        return None
+
+    perfect5 = has(7)
+    flat5 = has(6) and not perfect5
+    sharp5 = has(8) and not perfect5
+    sharp11 = has(6) and perfect5
+    flat13 = has(8) and perfect5
+    flat9 = has(1)
+    natural9 = has(2) and third != "sus2"
+    natural11 = has(5) and third != "sus4"
+
+    dim_shape = third == "m" and flat5
+    if has(10):
+        seventh = "7"
+    elif has(11):
+        seventh = "maj7"
+    elif dim_shape and has(9):
+        seventh = "dim7"
+    else:
+        seventh = None
+    six = seventh is None and has(9)
+    natural13 = seventh is not None and seventh != "dim7" and has(9)
+    degree = 13 if natural13 else 11 if natural11 else 9 if natural9 else 7
+
+    # dim-family/aug names already bake one altered 5th into the word; track
+    # which one so a rare "both b5 and #5 present" voicing doesn't lose the
+    # other (e.g. a genuinely altered dominant with no perfect 5th at all).
+    baked_flat5 = baked_sharp5 = False
+
+    if third in ("sus2", "sus4"):
+        if seventh == "7":
+            word = str(degree)
+        elif seventh == "maj7":
+            word = "maj7" if degree == 7 else "maj" + str(degree)
+        elif six or natural9 or natural11:
+            return None  # no clean name for a bare sus triad plus a stray tension
+        else:
+            word = ""
+        base = word + third
+    elif seventh == "dim7":
+        if degree != 7:
+            return None  # extended fully-diminished chords aren't a standard shape
+        base, baked_flat5 = "dim7", True
+    elif seventh == "7" and dim_shape:
+        base, baked_flat5 = "m" + ("7" if degree == 7 else str(degree)) + "b5", True
+    elif seventh == "maj7" and dim_shape:
+        if degree != 7:
+            return None
+        base, baked_flat5 = "dim(maj7)", True
+    elif seventh == "maj7" and third == "m":
+        base = "m" + (str(degree) if degree != 7 else "") + "(maj7)"
+    elif seventh == "7":
+        base = ("m" if third == "m" else "") + str(degree)
+    elif seventh == "maj7":
+        base = "maj7" if degree == 7 else "maj" + str(degree)
+    elif six:
+        if natural11:
+            return None  # no standard name for a 6th chord with an 11th, no 7th
+        base = ("m" if third == "m" else "") + ("6/9" if natural9 else "6")
+    elif natural9 or natural11:
+        prefix = "m" if third == "m" else ""
+        base = prefix + "add9/11" if natural9 and natural11 else prefix + "add" + str(degree)
+    elif third == "m":
+        base, baked_flat5 = ("dim", True) if flat5 else ("m", False)
+    else:
+        base, baked_sharp5 = ("aug", True) if sharp5 else ("", False)
+
+    alts = "b5" if flat5 and not baked_flat5 else ""
+    alts += "#5" if sharp5 and not baked_sharp5 else ""
+    alts += "#11" if sharp11 else ""
+    alts += "b13" if flat13 else ""
+    alts += "b9" if flat9 else ""
+    alts += "#9" if sharp9 else ""
+    alt_count = (
+        (flat5 and not baked_flat5) + (sharp5 and not baked_sharp5)
+        + sharp11 + flat13 + flat9 + sharp9
+    )
+
+    return base + alts, alt_count
 
 
 class Reharm:
     """Live MIDI chord detector.
 
     Tracks which notes are sounding, waits a moment for the hand to settle,
-    then names the chord by matching pitch-class shapes against TEMPLATES.
+    then names the chord by classifying each pitch class's role (3rd, 5th,
+    7th, tension) relative to a candidate root.
     """
 
     def __init__(self, port_name=None, ui=False, key="C", mode="major"):
@@ -178,24 +184,26 @@ class Reharm:
         self.diatonic = {(tonic + i) % 12 for i in _SCALES[mode]}
 
     def _match_root(self, pcs, root, bass):
-        """Richest template for one root. Returns (name, size, quality) or (None, 0, None)."""
+        """Classify the notes from one root. Returns (name, alt_count, quality) or (None, 0, None)."""
         intervals = frozenset((p - root) % 12 for p in pcs)
-        best, best_size, best_quality = None, 0, None
-        for template, quality in TEMPLATES:
-            if template <= intervals and len(template) > best_size:
-                name = self.names[root] + quality
-                if bass != root:
-                    name += "/" + self.names[bass]
-                best, best_size, best_quality = name, len(template), quality
-        return best, best_size, best_quality
+        result = _classify(intervals)
+        if result is None:
+            return None, 0, None
+        quality, alt_count = result
+        name = self.names[root] + quality
+        if bass != root:
+            name += "/" + self.names[bass]
+        return name, alt_count, quality
 
     def _detect_chord(self):
         """Name the current chord, e.g. 'Cmaj7' or 'Dm7/F'.
 
         1. Collapse sounding MIDI notes to 12 pitch classes (ignore octave).
-        2. Try every pitch class as root; richest template wins.
-        3. On a size tie, prefer a triad (so Cm/Eb beats Eb6).
-        4. Still tied → prefer a diatonic root, then bass as root.
+        2. Try every pitch class as root; classify its 3rd/5th/7th/tensions.
+        3. Prefer the root needing the fewest altered tensions (b9/#9/#11),
+           treating "not the bass note" as one more alteration — a chord is
+           almost always read from the note you're holding on the bottom.
+        4. Still tied → prefer a triad, then a diatonic root, then the bass.
         """
         if len(self.active) < 3:
             return None
@@ -205,10 +213,11 @@ class Reharm:
 
         best, best_key = None, None
         for root in pcs:
-            name, size, quality = self._match_root(pcs, root, bass)
+            name, alt_count, quality = self._match_root(pcs, root, bass)
             if not name:
                 continue
-            key = (size, quality in _TRIADS, root in self.diatonic, root == bass)
+            cost = alt_count + (0 if root == bass else 1)
+            key = (-cost, quality in _TRIADS, root in self.diatonic, root == bass)
             if best_key is None or key > best_key:
                 best, best_key = name, key
         return best
