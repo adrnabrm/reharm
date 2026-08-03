@@ -8,7 +8,8 @@ import mido
 
 SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
-NAMES = SHARP_NAMES  # default / C-major spelling
+# key menu: flats, except F# instead of Gb
+KEY_CHOICES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 MODES = ("major", "minor")
 _SCALES = {
     "major": (0, 2, 4, 5, 7, 9, 11),
@@ -20,12 +21,12 @@ _NAME_TO_PC = {}
 for _names in (SHARP_NAMES, FLAT_NAMES):
     for _i, _n in enumerate(_names):
         _NAME_TO_PC[_n] = _i
-DEBOUNCE = 0.03
-STABLE = 0.1
+DEBOUNCE = 0.05
+STABLE = 0.04
 
 
 def _spellings(key, mode):
-    """Pitch-class names for this key (sharps vs flats)."""
+    """Pitch-class names for chord labels (sharps vs flats)."""
     if "#" in key:
         return SHARP_NAMES
     if "b" in key:
@@ -171,8 +172,9 @@ class Reharm:
             raise ValueError(f"unknown mode {mode!r}")
         tonic = _NAME_TO_PC[key]
         self.mode = mode
-        self.names = list(_spellings(key, mode))
-        self.key = self.names[tonic]
+        # keep menu spelling (Eb stays Eb; don't rewrite to D#)
+        self.key = KEY_CHOICES[tonic]
+        self.names = list(_spellings(self.key, mode))
         self.diatonic = {(tonic + i) % 12 for i in _SCALES[mode]}
 
     def _match_root(self, pcs, root, bass):
@@ -242,7 +244,7 @@ class Reharm:
         """Wait until notes stop changing so mid-roll junk isn't named."""
         settled = time.monotonic()
         while time.monotonic() - settled < DEBOUNCE:
-            time.sleep(0.005)
+            time.sleep(0.001)
             self._clear_if_requested()
             for msg in port.iter_pending():
                 if msg.type in ("note_on", "note_off", "control_change"):
@@ -250,29 +252,39 @@ class Reharm:
                     settled = time.monotonic()
 
     def _emit(self, port):
-        """Print only after the same name holds for STABLE seconds."""
-        name = self._detect_chord()
-        if not name:
-            self.last_name = None
+        """Print only after the same name holds for STABLE seconds.
+
+        If the chord changes mid-wait, retry on the new one instead of
+        waiting for another MIDI event (that was dropping fast switches).
+        """
+        while True:
+            name = self._detect_chord()
+            if not name:
+                self.last_name = None
+                return
+
+            end = time.monotonic() + STABLE
+            changed = False
+            while time.monotonic() < end:
+                time.sleep(0.001)
+                self._clear_if_requested()
+                dirty = False
+                for msg in port.iter_pending():
+                    if msg.type in ("note_on", "note_off", "control_change"):
+                        self._apply(msg)
+                        dirty = True
+                if dirty:
+                    self._settle(port)
+                    if self._detect_chord() != name:
+                        changed = True
+                        break
+            if changed:
+                continue
+
+            if self._detect_chord() == name and name != self.last_name:
+                self._show(name)
+                self.last_name = name
             return
-
-        end = time.monotonic() + STABLE
-        while time.monotonic() < end:
-            time.sleep(0.005)
-            self._clear_if_requested()
-            dirty = False
-            for msg in port.iter_pending():
-                if msg.type in ("note_on", "note_off", "control_change"):
-                    self._apply(msg)
-                    dirty = True
-            if dirty:
-                self._settle(port)
-                if self._detect_chord() != name:
-                    return
-
-        if self._detect_chord() == name and name != self.last_name:
-            self._show(name)
-            self.last_name = name
 
     def _show(self, name):
         """Print chord, or update the big-text window if ui=True."""
@@ -311,27 +323,17 @@ class Reharm:
         key_var = tk.StringVar(value=self.key)
         mode_var = tk.StringVar(value=self.mode)
 
-        def rebuild_key_menu():
-            menu = key_menu["menu"]
-            menu.delete(0, "end")
-            for n in self.names:
-                menu.add_command(
-                    label=n,
-                    command=lambda v=n: (key_var.set(v), on_key_change()),
-                )
-            key_var.set(self.key)
-
         def on_key_change(*_):
             self.set_key(key_var.get(), mode_var.get())
-            rebuild_key_menu()
+            key_var.set(self.key)
             self.last_name = None
 
-        key_menu = tk.OptionMenu(bar, key_var, *self.names)
-        key_menu.pack(side="left", padx=(4, 12))
+        tk.OptionMenu(bar, key_var, *KEY_CHOICES, command=lambda *_: on_key_change()).pack(
+            side="left", padx=(4, 12)
+        )
         tk.OptionMenu(bar, mode_var, *MODES, command=lambda *_: on_key_change()).pack(
             side="left"
         )
-        rebuild_key_menu()
 
         self._label = tk.Label(self._root, text="", font=("Helvetica", 120))
         self._label.pack(expand=True, fill="both")
